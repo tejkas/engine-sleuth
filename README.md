@@ -1,6 +1,7 @@
-# Inference Benchmarking Harness
+# engine-sleuth
 
-Measure the TTFT vs throughput tradeoff under concurrent load for local LLM inference servers (Ollama, llama.cpp).
+Black-box performance investigation for LLM inference engines: it sends requests, times the
+streamed chunks, and works out how much load a server sustains and where it falls behind.
 
 ## Method
 
