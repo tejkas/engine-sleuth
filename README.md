@@ -128,6 +128,18 @@ file. Every results file stores the full set of settings it was produced with, a
 
 Results (JSON plus a PNG plot) are written to `results/`.
 
+### Web page
+
+`docs/` is a static page that replays a run and re-checks it against latency targets you choose.
+Export a results file, then serve the folder (browsers block data files opened from disk):
+
+```bash
+python export_web.py results/knee_X.json --name my-run --title "Qwen2.5-7B, vLLM 0.31, H100 PCIe"
+python -m http.server -d docs --bind 127.0.0.1   # then open http://127.0.0.1:8000/?run=my-run
+```
+
+The vertical ranges show how far the client's own timestamp lag could move each result.
+
 ## Key findings
 
 ### (qwen2.5:7b on Apple M2 Pro, 11.8 GiB)
