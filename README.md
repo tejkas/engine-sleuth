@@ -62,10 +62,18 @@ its scheduled and actual send time, and failures (HTTP errors, timeouts, dropped
 are recorded with a label instead of stopping the run. The run warns if the client itself fell
 behind the schedule or its event loop stalled, since either would distort the timestamps.
 
+The client handles every stream on one thread, so a busy client stamps chunks late. Two columns
+show how far to trust each row: `lag p99` is how late the event loop woke a 10 ms timer, in ms
+(a rough size for the timestamp error), and `cpu` is the share of the run the client thread was
+busy. Compare `lag p99` with the latencies beside it: a 12 ms lag barely matters to a 1000 ms
+TTFT, but swamps a 10 ms ITL.
+
 Add `--slo-ttft-ms` / `--slo-tpot-ms` to report goodput: the share of requests that met both
 targets, with failures counted as misses. Each rate prints TTFT, TPOT and inter-token latency
 (p50/p99), throughput, goodput and whether the run was stable: a line fitted to the number of
-requests in flight over the run may grow by at most 5% of the requests that arrived.
+requests in flight may grow by at most 5% of the requests that arrived. That count also climbs
+while a healthy server fills up, so the fit skips a warm-up as long as the run's p99 latency, up
+to half the window. If that isn't enough, a note says the run is too short to tell the two apart.
 
 `analyze.py` recomputes those metrics from saved results, so you can change the trim or the
 targets without rerunning, and can plot several runs together (e.g. two engines):

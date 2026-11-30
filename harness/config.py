@@ -34,9 +34,15 @@ class Config:
 
     # --- Stability ---
     # judgment: unstable if the in-flight count's fitted trend grows by more than this fraction
-    # of arrivals over the window. Stable vLLM probes stayed within ±2.3%, overloaded ones
-    # were at 6.9% or more (H100 PCIe, 2026-11-26).
+    # of arrivals, after warm-up. Clearly stable vLLM probes stayed under 3%, clearly overloaded
+    # ones were above 10%; between those it's unsettled (H100 PCIe, one run, 2026-11-26).
     stability_tolerance: float = 0.05
+    # judgment: skip this percentile of the run's own latency as warm-up. Until slow requests start
+    # finishing, the in-flight count climbs even on a healthy server.
+    warmup_percentile: float = 99
+    # safety: skip at most this fraction of the window. Overload inflates latency, so without a
+    # limit the warm-up could swallow the whole run.
+    max_warmup: float = 0.5
 
     # --- Goodput and knee search ---
     # convention: DistServe's goodput definition: at least 90% of requests meet the SLOs
@@ -68,6 +74,8 @@ class Config:
             (self.arrival_cv >= 0, "arrival_cv must be >= 0"),
             (0 <= self.trim < 0.5, "trim must be in [0, 0.5)"),
             (self.stability_tolerance > 0, "stability_tolerance must be > 0"),
+            (0 < self.warmup_percentile <= 100, "warmup_percentile must be in (0, 100]"),
+            (0 <= self.max_warmup < 1, "max_warmup must be in [0, 1)"),
             (0 < self.attainment <= 1, "attainment must be in (0, 1]"),
             (self.knee_resolution > 1, "knee_resolution must be > 1"),
             (self.probe_min_requests > 0 and self.max_probes > 0, "probe counts must be > 0"),

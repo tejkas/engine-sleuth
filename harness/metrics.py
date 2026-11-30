@@ -10,7 +10,7 @@ import numpy as np
 
 from .config import Config
 
-METRICS_VERSION = 3
+METRICS_VERSION = 4
 TREND_POINTS = 200  # samples of the in-flight count for the stability trend fit
 
 
@@ -106,17 +106,27 @@ def summarize(run: dict, cfg: Config, slo_ttft: float | None = None, slo_tpot: f
     stability = None
     window_tps = None
     if timed:
-        arrivals = len(window)
-        completions = sum(start <= _finish_time(r) <= end for r in reqs)
-        trend = _backlog_trend(reqs, start, end)
+        # The in-flight count climbs until slow requests start finishing, so judge it after that
+        warmup = float(np.percentile([_finish_time(r) - r["launch_time"] for r in reqs], cfg.warmup_percentile))
+        warm, latest = reqs[0]["launch_time"] + warmup, start + cfg.max_warmup * span
+        if warm > latest:
+            notes.append(f"slow requests take {warmup:.1f} s, too long for this run: "
+                         "a growing backlog can't be told from ramp-up")
+        judge_start = min(max(start, warm), latest)
+        judge_span = end - judge_start
+        arrivals = sum(judge_start <= r["launch_time"] <= end for r in reqs)
+        completions = sum(judge_start <= _finish_time(r) <= end for r in reqs)
+        trend = _backlog_trend(reqs, judge_start, end)
         allowed = cfg.stability_tolerance * arrivals
         stability = {
-            # Unstable: the backlog's fitted growth over the window exceeds the tolerance
-            "stable": trend * span <= allowed,
-            "offered_rps": arrivals / span,
-            "served_rps": completions / span,
+            # Unstable: the backlog's fitted growth after warm-up exceeds the tolerance
+            "stable": trend * judge_span <= allowed,
+            "warmup": warmup,
+            "judged_seconds": judge_span,
+            "offered_rps": arrivals / judge_span,
+            "served_rps": completions / judge_span,
             "backlog_trend_rps": trend,
-            "backlog_growth": trend * span,
+            "backlog_growth": trend * judge_span,
             "allowed_growth": allowed,
         }
         # Count tokens as they arrive inside the window, so long requests aren't credited all at once
@@ -163,13 +173,18 @@ def summarize(run: dict, cfg: Config, slo_ttft: float | None = None, slo_tpot: f
         "output_tps": {"run": run_tokens / run["duration_seconds"], "window": window_tps},
         "completed_total": len(completed),
         "goodput": goodput,
+        # How far to trust the timings: lateness of the client's event loop, and how busy it was
+        "client": {
+            "loop_lag_p99": run["loop_lag"]["p99"] if run.get("loop_lag") else None,
+            "cpu": run.get("client_cpu"),  # None in results saved before it was recorded
+        },
         "notes": notes,
     }
 
 
 def summary_header() -> str:
     return (f"{'rate':>6} {'ok':>8} {'stable':>6} {'TTFT p50/p99 ms':>16} {'TPOT p50/p99 ms':>16}"
-            f" {'ITL p99':>8} {'tok/s':>7} {'good':>6}")
+            f" {'ITL p99':>8} {'tok/s':>7} {'good':>6} {'lag p99':>8} {'cpu':>5}")
 
 
 def format_summary(rate: float, s: dict) -> str:
@@ -179,10 +194,13 @@ def format_summary(rate: float, s: dict) -> str:
     stable = "n/a" if st is None else ("yes" if st["stable"] else "NO")
     tps = s["output_tps"]["window"] or s["output_tps"]["run"]
     good = f"{s['goodput']['attainment']:.0%}" if s["goodput"] else "-"
+    client = s["client"]
+    lag = f"{client['loop_lag_p99'] * 1e3:.1f}" if client["loop_lag_p99"] is not None else "-"
+    cpu = f"{client['cpu']:.0%}" if client["cpu"] is not None else "-"
     line = (f"{rate:>6g} {s['window_completed']:>4}/{s['window_requests']:<3} {stable:>6}"
             f" {ms(s['ttft'], 'p50') + '/' + ms(s['ttft'], 'p99'):>16}"
             f" {ms(s['tpot'], 'p50') + '/' + ms(s['tpot'], 'p99'):>16}"
-            f" {ms(s['itl'], 'p99'):>8} {tps:>7.1f} {good:>6}")
+            f" {ms(s['itl'], 'p99'):>8} {tps:>7.1f} {good:>6} {lag:>8} {cpu:>5}")
     extra = list(s["notes"])
     if s["failures"]:
         extra.insert(0, f"failures: {s['failures']}")

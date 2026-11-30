@@ -184,7 +184,7 @@ async def run_open_loop(
         background.append(asyncio.create_task(_watch(abort_when, finished, in_flight, aborted)))
     # The event loop only holds weak references to tasks, so keep them here or they can be collected
     tasks: list[asyncio.Task] = []
-    origin = time.perf_counter()
+    origin, cpu_start = time.perf_counter(), time.thread_time()
     try:
         for i, (sample, offset) in enumerate(zip(samples, offsets)):
             scheduled = origin + offset
@@ -210,7 +210,7 @@ async def run_open_loop(
     finally:
         for t in background + tasks:
             t.cancel()  # no-op for finished tasks; stops in-flight ones on Ctrl-C
-    end = time.perf_counter()
+    end, cpu_end = time.perf_counter(), time.thread_time()
 
     results = []
     for live, outcome in zip(lives, outcomes):
@@ -242,6 +242,9 @@ async def run_open_loop(
         "duration_seconds": end - origin,
         "send_lag": _summary(send_lags),
         "loop_lag": loop_lag,
+        # CPU time of the event-loop thread / wall time, averaged over the run. Near 1 the client
+        # is saturated; peaks can be higher than the average.
+        "client_cpu": (cpu_end - cpu_start) / (end - origin),
         "warnings": warnings,
         "requests": [r.to_record(origin, s) for r, s in zip(results, samples)],
     }
