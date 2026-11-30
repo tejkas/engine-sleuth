@@ -1,7 +1,6 @@
 # engine-sleuth
 
-Black-box performance investigation for LLM inference engines: it sends requests, times the
-streamed chunks, and works out how much load a server sustains and where it falls behind.
+Black-box performance investigation for LLM inference engines.
 
 ## Method
 
